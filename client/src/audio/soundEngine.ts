@@ -238,6 +238,56 @@ export class SoundEngine {
     return buf;
   }
 
+  /**
+   * Saltline-style harbor echo tail: two progressively quieter, low-passed
+   * copies of a transient, simulating reflections off container walls and water.
+   * Only meaningful for remote shots — the local shooter already has the dry crack.
+   */
+  private playEchoTail(
+    out: AudioNode,
+    startTime: number,
+    srcFreq: number,
+    gain: number
+  ): void {
+    if (!this.ctx || !this.noiseBuffer) return;
+    for (const [delayMs, g, dur, lp] of [
+      [170, 0.09, 0.2, 900],
+      [330, 0.045, 0.28, 520],
+    ] as const) {
+      const t = startTime + delayMs / 1000;
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = lp;
+      const env = this.ctx.createGain();
+      env.gain.setValueAtTime(g * gain, t);
+      env.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      noise.connect(filter);
+      filter.connect(env);
+      env.connect(out);
+      noise.start(t);
+      noise.stop(t + dur + 0.02);
+    }
+    void srcFreq;
+  }
+
+  /** Rich 3-bounce brass casing drop with random pitch — a per-shot signature. */
+  private playCasingDrop(startTime: number): void {
+    const jitter = () => 0.85 + Math.random() * 0.35;
+    this.playTone(startTime, 4600 * jitter(), 3900 * jitter(), 0.03, 0.03, 'sine');
+    this.playTone(startTime + 0.055, 5200 * jitter(), 4400 * jitter(), 0.022, 0.02, 'sine');
+    this.playTone(startTime + 0.115, 6100 * jitter(), 4900 * jitter(), 0.014, 0.012, 'sine');
+  }
+
+  /** Hollow "clack-clack" when pulling the trigger on an empty chamber. */
+  public playDryFire(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    this.playClick(now, 640, 0.09);
+    this.playClick(now + 0.045, 420, 0.07);
+  }
+
   public playRifleShot(gainScale = 1, worldPos?: Vec3): void {
     if (!this.ctx || !this.noiseBuffer) return;
     const out = this.getOutputNode(worldPos, 5.5, 65);
@@ -292,8 +342,10 @@ export class SoundEngine {
 
     // Subtle brass casing clink on concrete for local shooter
     if (!worldPos) {
-      this.playTone(now + 0.29, 4650, 3900, 0.028, 0.032, 'sine');
-      this.playTone(now + 0.35, 5100, 4400, 0.02, 0.018, 'sine');
+      this.playCasingDrop(now + 0.29);
+    } else {
+      // Remote shots get the harbor reverb tail (containers + water reflections)
+      this.playEchoTail(out, now, 1650, g);
     }
   }
 
@@ -337,6 +389,9 @@ export class SoundEngine {
     if (!worldPos && g > 0.7) {
       this.playClick(now + 0.26, 980, 0.1);
       this.playClick(now + 0.36, 1320, 0.11);
+    }
+    if (worldPos) {
+      this.playEchoTail(out, now, 900, g * 0.9);
     }
   }
 
@@ -493,13 +548,15 @@ export class SoundEngine {
     const noise = this.ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
+    // Randomize per-step so consecutive footsteps don't sound machine-gunned
+    const freqJitter = 0.88 + Math.random() * 0.3;
     filter.type = 'bandpass';
-    filter.frequency.value = onMetal ? 1220 : 350;
+    filter.frequency.value = (onMetal ? 1220 : 350) * freqJitter;
     filter.Q.value = onMetal ? 3.2 : 1.1;
 
     const baseGain = worldPos ? (onMetal ? 0.22 : 0.24) : onMetal ? 0.11 : 0.14;
     const env = this.ctx.createGain();
-    env.gain.setValueAtTime(baseGain, now);
+    env.gain.setValueAtTime(baseGain * (0.85 + Math.random() * 0.3), now);
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
 
     noise.connect(filter);

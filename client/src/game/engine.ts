@@ -92,6 +92,7 @@ export class SaltlineGameEngine {
   private reloadingUntil = 0;
   private reloadDuration = 1600;
   private lastFireAt = 0;
+  private lastDryFireAt = 0;
   private crosshairSpread = 0;
   private footstepDist = 0;
   private isMovingNow = false;
@@ -634,6 +635,10 @@ export class SaltlineGameEngine {
     if (nowPerf - this.lastFireAt < spec.fireIntervalMs) return;
 
     if (this.ammo[this.weapon] <= 0) {
+      if (nowPerf - this.lastDryFireAt > 280) {
+        this.sound.playDryFire();
+        this.lastDryFireAt = nowPerf;
+      }
       this.tryReload();
       return;
     }

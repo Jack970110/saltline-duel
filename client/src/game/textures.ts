@@ -190,6 +190,25 @@ export function createContainerMaterial(
     ctx.fillRect(gx, gy, 2, 2);
   }
 
+  // Paint peel patches: irregular base-metal islands with highlight lips
+  for (let i = 0; i < 7; i++) {
+    const px = 60 + rand() * 400;
+    const py = 60 + rand() * 150;
+    const pw = 14 + rand() * 30;
+    const ph = 10 + rand() * 22;
+    ctx.fillStyle = 'rgba(96, 66, 44, 0.75)';
+    ctx.beginPath();
+    ctx.ellipse(px, py, pw / 2, ph / 2, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    rctx.fillStyle = 'rgba(240,240,240,0.8)';
+    rctx.beginPath();
+    rctx.ellipse(px, py, pw / 2, ph / 2, 0, 0, Math.PI * 2);
+    rctx.fill();
+  }
+
   // Stenciled shipyard markings & ISO hazard tag
   if (code) {
     ctx.fillStyle = pal.accent;

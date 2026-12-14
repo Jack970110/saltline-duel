@@ -16,6 +16,7 @@ import {
   createSeawallMaterial,
   createSteelDeckMaterial,
 } from './textures';
+import { createChamferedBox, createCornerCasting } from './geometry';
 
 export interface ShipyardWorld {
   update(
@@ -294,6 +295,29 @@ function addContainerDetails(
   const cz = (box.minZ + box.maxZ) * 0.5;
 
   const rodGeo = new THREE.CylinderGeometry(0.032, 0.032, h - 0.18, 6);
+
+  // Cast-steel corner fittings at all 8 corners (ISO container signature)
+  const castingMat = new THREE.MeshStandardMaterial({
+    color: '#3a4149',
+    roughness: 0.55,
+    metalness: 0.85,
+  });
+  const casting = createCornerCasting(0.17);
+  for (const sy of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      for (const sx of [-1, 1]) {
+        const c = new THREE.Mesh(casting, castingMat);
+        c.position.set(
+          cx + sx * (w * 0.5 + 0.015),
+          cy + sy * (h * 0.5 - 0.015),
+          cz + sz * (d * 0.5 + 0.015)
+        );
+        c.castShadow = true;
+        scene.add(c);
+      }
+    }
+  }
+
   // Put locking rods on the narrow ends of the container (doors)
   if (w >= d) {
     // Narrow ends face -X and +X
@@ -804,7 +828,15 @@ export function buildShipyardWorld(
       mat = steelMat;
     }
 
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    // Containers stay crisp-edged (real ones are); smaller props get a soft
+    // chamfer so rim light reads on every bevel — the Saltline "physicality" trick.
+    const geo =
+      box.kind === 'crate' ||
+      box.kind === 'barricade' ||
+      box.kind === 'parapet'
+        ? createChamferedBox(w, h, d, 0.055)
+        : new THREE.BoxGeometry(w, h, d);
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(
       (box.minX + box.maxX) * 0.5,
       (box.minY + box.maxY) * 0.5,
