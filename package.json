@@ -1,0 +1,29 @@
+{
+  "name": "saltline-duel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "tsc -p tsconfig.server.json && node dist-server/server/index.js",
+    "dev:client": "vite --host 0.0.0.0 --port 5173 --strictPort",
+    "build": "tsc --noEmit && tsc -p tsconfig.server.json && vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "start": "node scripts/start.mjs",
+    "test:server": "tsc -p tsconfig.server.json && node --test dist-server/server/authoritative_server.test.js",
+    "test:e2e": "node scripts/e2e_multiplayer.mjs",
+    "bot": "node scripts/bot.mjs"
+  },
+  "dependencies": {
+    "three": "^0.174.0",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "@types/three": "^0.174.0",
+    "@types/ws": "^8.18.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2"
+  }
+}

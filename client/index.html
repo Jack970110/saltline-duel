@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>盐线对决 — Saltline Duel | 实时 3D 联机枪战</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Global Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Reconnecting Banner -->
+    <div id="reconnect-banner" class="reconnect-banner hidden">
+      连接已断开，正在尝试自动重连回原座位...
+    </div>
+
+    <!-- 1. Entry / Title Screen -->
+    <section id="screen-entry" class="overlay-screen">
+      <div class="panel entry-panel">
+        <div class="brand-tag">DRYDOCK 07 // 权威实时联机 FPS</div>
+        <h1 class="game-title">盐线对决 <span>SALTLINE DUEL</span></h1>
+        <p class="subtitle">
+          现代海港干船坞 3D 实时联机竞技。两至四名真人玩家同房对抗，争夺中央盐线信标。
+        </p>
+
+        <div class="form-group">
+          <label for="input-nickname">干员代号</label>
+          <input
+            id="input-nickname"
+            type="text"
+            maxlength="16"
+            placeholder="输入你的昵称（如：海狼）"
+          />
+        </div>
+
+        <div class="entry-grid">
+          <div class="entry-card">
+            <h3>创建新房间</h3>
+            <div class="mode-pills" id="entry-mode-pills">
+              <button type="button" class="pill active" data-mode="duel">
+                抢 5 回合决斗
+              </button>
+              <button type="button" class="pill" data-mode="deathmatch">
+                10 杀经典死斗
+              </button>
+            </div>
+            <button id="btn-create-room" class="btn btn-primary full-width">
+              创建房间并获取邀请码
+            </button>
+          </div>
+
+          <div class="entry-card">
+            <h3>加入已有房间</h3>
+            <input
+              id="input-room-code"
+              type="text"
+              maxlength="6"
+              placeholder="输入 6 位房间码"
+              class="code-input"
+            />
+            <button id="btn-join-room" class="btn btn-accent full-width">
+              加入房间
+            </button>
+          </div>
+        </div>
+
+        <div class="controls-strip">
+          <span><b>WASD</b> 移动</span>
+          <span><b>左键 / F</b> 开火</span>
+          <span><b>右键 / E</b> 全息开镜（触控板推荐 E+F）</span>
+          <span><b>Shift</b> 冲刺</span>
+          <span><b>Space</b> 跳跃</span>
+          <span><b>Ctrl / C</b> 下蹲掩体</span>
+          <span><b>1 / 2 / 滚轮</b> 切枪</span>
+          <span><b>R</b> 换弹</span>
+          <span><b>Z X V B</b> 快捷战术语音</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Room Ready Lobby -->
+    <section id="screen-lobby" class="overlay-screen hidden">
+      <div class="panel lobby-panel">
+        <div class="lobby-header">
+          <div>
+            <div class="brand-tag">联机准备大厅</div>
+            <div class="room-code-row">
+              <span class="room-code-label">房间码</span>
+              <span id="lobby-room-code" class="room-code-value">------</span>
+            </div>
+          </div>
+          <div class="invite-actions">
+            <button id="btn-copy-local" class="btn btn-ghost">
+              复制本机链接
+            </button>
+            <button id="btn-copy-lan" class="btn btn-accent hidden">
+              复制局域网联机链接
+            </button>
+            <button id="btn-leave-lobby" class="btn btn-danger-ghost">
+              离开房间
+            </button>
+          </div>
+        </div>
+
+        <div id="lobby-lan-hint" class="lan-hint hidden"></div>
+
+        <div class="lobby-mode-bar">
+          <span class="muted">对战模式：</span>
+          <div id="lobby-mode-pills" class="mode-pills">
+            <button type="button" class="pill" data-mode="duel">
+              抢 5 回合决斗（1v1 推荐）
+            </button>
+            <button type="button" class="pill" data-mode="deathmatch">
+              10 杀经典死斗（2-4 人）
+            </button>
+          </div>
+        </div>
+
+        <div class="roster-list" id="lobby-roster"></div>
+
+        <div class="lobby-briefing">
+          <div class="briefing-col">
+            <div class="briefing-title">战前目标与玩法</div>
+            <ul class="briefing-list">
+              <li><b>击败对手</b>：步枪适合中远距开镜点射，霰弹枪适合集装箱拐角贴脸爆发。</li>
+              <li><b>中央盐线信标</b>：开局 12 秒激活，站入黄色光圈 2.5 秒可获 <b>+35 护盾</b> 与 <b>2.8 秒全图透视雷达</b>。</li>
+              <li>
+                <b>单人练枪</b>：新终端运行
+                <code id="lobby-bot-cmd" class="inline-cmd">pnpm bot ------ normal</code>
+                <button type="button" id="btn-copy-bot" class="btn-mini">复制命令</button>
+              </li>
+            </ul>
+          </div>
+          <div class="briefing-col">
+            <div class="briefing-title">核心键位速查</div>
+            <div class="keycap-grid compact">
+              <div><kbd>W A S D</kbd><span>移动</span></div>
+              <div><kbd>Shift</kbd><span>冲刺跑动</span></div>
+              <div><kbd>左键 / F</kbd><span>开火（无鼠标用 F）</span></div>
+              <div><kbd>右键 / E</kbd><span>开镜（按 E 切换）</span></div>
+              <div><kbd>Space</kbd><span>跳跃</span></div>
+              <div><kbd>Ctrl / C</kbd><span>下蹲掩体</span></div>
+              <div><kbd>1 / 2 / 滚轮</kbd><span>切步枪/霰弹</span></div>
+              <div><kbd>R</kbd><span>换弹</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lobby-footer">
+          <div id="lobby-status-text" class="lobby-status">
+            等待至少 2 名玩家加入并点击准备...
+          </div>
+          <div class="lobby-buttons">
+            <select id="select-bot-diff" class="bot-diff-select" aria-label="陪练难度">
+              <option value="easy">陪练：新兵</option>
+              <option value="normal" selected>陪练：海狼</option>
+              <option value="hard">陪练：王牌</option>
+            </select>
+            <button id="btn-spawn-bot" class="btn btn-accent">
+              + 一键添加陪练
+            </button>
+            <button id="btn-toggle-ready" class="btn btn-primary btn-lg">
+              准备就绪
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. In-Game Tactical HUD -->
+    <section id="screen-hud" class="hud-layer hidden">
+      <!-- Top Scoreboard & Round Timer -->
+      <div class="hud-top">
+        <div class="hud-meta-left">
+          <span id="hud-room-tag">ROOM ------</span>
+          <span id="hud-ping-tag">-- ms</span>
+          <span id="hud-guide-pill" class="guide-pill">[H] 操作指引</span>
+        </div>
+        <div class="hud-scoreboard">
+          <div id="hud-mode-badge" class="hud-mode-badge">第 1 回合</div>
+          <div id="hud-scores" class="hud-scores"></div>
+          <div id="hud-timer" class="hud-timer">00:45</div>
+        </div>
+        <div class="hud-meta-right">
+          <div id="hud-beacon-chip" class="beacon-chip">信标充能中</div>
+        </div>
+      </div>
+
+      <!-- Kill Feed & Quick Chat Feed -->
+      <div id="hud-killfeed" class="hud-killfeed"></div>
+      <div id="hud-chatfeed" class="hud-chatfeed"></div>
+
+      <!-- Interactive Onboarding Checklist (auto-hides once completed) -->
+      <div id="hud-onboarding" class="hud-onboarding hidden">
+        <div class="guide-card-header">
+          <span>新手热身指引</span>
+          <span class="guide-sub-hint">[H] 切换完整键位</span>
+        </div>
+        <div id="ob-step-move" class="ob-step">
+          <span class="ob-check">○</span>
+          <span><kbd>WASD</kbd> 移动并按 <kbd>Shift</kbd> 冲刺</span>
+        </div>
+        <div id="ob-step-ads" class="ob-step">
+          <span class="ob-check">○</span>
+          <span>按 <kbd>E</kbd> 切换或按住 <kbd>右键</kbd> 透过全息镜瞄准</span>
+        </div>
+        <div id="ob-step-fire" class="ob-step">
+          <span class="ob-check">○</span>
+          <span>按 <kbd>左键</kbd> 或 <kbd>F</kbd> 键开火射击</span>
+        </div>
+        <div id="ob-step-switch" class="ob-step">
+          <span class="ob-check">○</span>
+          <span>按 <kbd>1 / 2</kbd> 或滚轮切换步枪/霰弹</span>
+        </div>
+        <div id="ob-step-tactic" class="ob-step">
+          <span class="ob-check">○</span>
+          <span>按 <kbd>Ctrl / C</kbd> 下蹲或 <kbd>R</kbd> 换弹</span>
+        </div>
+      </div>
+
+      <!-- Full Keybind Reference Drawer (Toggle anytime with H) -->
+      <div id="hud-guide-drawer" class="hud-guide-drawer hidden">
+        <div class="guide-card-header">
+          <span>完整操作与战术指引</span>
+          <span class="guide-sub-hint">按 [H] 关闭</span>
+        </div>
+        <div class="keycap-grid compact">
+          <div><kbd>W A S D</kbd><span>移动</span></div>
+          <div><kbd>Shift</kbd><span>向前冲刺</span></div>
+          <div><kbd>Space</kbd><span>跳跃</span></div>
+          <div><kbd>Ctrl / C</kbd><span>下蹲掩体</span></div>
+          <div><kbd>左键 / F</kbd><span>开火射击</span></div>
+          <div><kbd>右键 / E</kbd><span>全息开镜（E 切换）</span></div>
+          <div><kbd>1 / 2 / Q</kbd><span>切换武器</span></div>
+          <div><kbd>R</kbd><span>战术换弹</span></div>
+          <div><kbd>Z X V B</kbd><span>快捷语音</span></div>
+          <div><kbd>Esc</kbd><span>灵敏度/设置</span></div>
+        </div>
+        <div class="guide-tip-line">
+          中路黄色光圈为<b>盐线信标</b>：站入 2.5s 获得 <b>+35 护盾</b> 与全图透视脉冲。
+        </div>
+      </div>
+
+      <!-- Contextual Action Prompt under crosshair (Low ammo / Reload / Beacon tip) -->
+      <div id="hud-context-prompt" class="hud-context-prompt hidden"></div>
+
+      <!-- Center Countdown / Round Banner -->
+      <div id="hud-center-banner" class="hud-center-banner hidden">
+        <div id="hud-banner-title" class="banner-title">3</div>
+        <div id="hud-banner-sub" class="banner-sub">准备接敌</div>
+      </div>
+
+      <!-- Dynamic Crosshair + Hitmarker -->
+      <div id="crosshair" class="crosshair">
+        <span class="ch-line ch-top"></span>
+        <span class="ch-line ch-bottom"></span>
+        <span class="ch-line ch-left"></span>
+        <span class="ch-line ch-right"></span>
+        <span class="ch-dot"></span>
+        <div id="hitmarker" class="hitmarker hidden"></div>
+        <div id="damage-popup" class="damage-popup hidden"></div>
+      </div>
+
+      <!-- Damage Vignette & Directional Arc -->
+      <div id="damage-vignette" class="damage-vignette"></div>
+      <div id="damage-arc-wrap" class="damage-arc-wrap">
+        <div id="damage-arc" class="damage-arc"></div>
+      </div>
+
+      <!-- Bottom Tactical Status -->
+      <div class="hud-bottom">
+        <div class="hud-vitals">
+          <div class="vital-row">
+            <span class="vital-label">护盾</span>
+            <div class="vital-bar-track">
+              <div id="hud-shield-bar" class="vital-bar shield-bar"></div>
+            </div>
+            <span id="hud-shield-val" class="vital-val">0</span>
+          </div>
+          <div class="vital-row">
+            <span class="vital-label">生命</span>
+            <div class="vital-bar-track">
+              <div id="hud-hp-bar" class="vital-bar hp-bar"></div>
+            </div>
+            <span id="hud-hp-val" class="vital-val">100</span>
+          </div>
+        </div>
+
+        <div class="hud-quickchat-hint">
+          <span>[Z] 漂亮</span>
+          <span>[X] 差一点</span>
+          <span>[V] 中路信标</span>
+          <span>[B] 再来一局</span>
+        </div>
+
+        <div class="hud-weapon">
+          <div id="hud-weapon-name" class="weapon-name">M4-S 脉冲步枪</div>
+          <div class="ammo-row">
+            <span id="hud-ammo-cur" class="ammo-cur">28</span>
+            <span class="ammo-sep">/</span>
+            <span id="hud-ammo-max" class="ammo-max">28</span>
+          </div>
+          <div id="hud-reload-wrap" class="reload-wrap hidden">
+            <div id="hud-reload-bar" class="reload-bar"></div>
+          </div>
+          <div class="weapon-slots">
+            <span id="slot-rifle" class="slot active">1 步枪</span>
+            <span id="slot-shotgun" class="slot">2 霰弹</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pointer Lock / Pause Overlay -->
+      <div id="pause-overlay" class="pause-overlay hidden">
+        <div class="panel pause-panel">
+          <h2 id="pause-title">点击进入瞄准视角</h2>
+          <p id="pause-desc" class="muted">
+            按下 Esc 可随时调出此面板；对战会继续实时同步。
+          </p>
+          <div class="keycap-grid pause-keycaps">
+            <div><kbd>W A S D</kbd><span>移动</span></div>
+            <div><kbd>Shift</kbd><span>冲刺</span></div>
+            <div><kbd>左键 / F</kbd><span>开火（触控板按 F）</span></div>
+            <div><kbd>右键 / E</kbd><span>全息开镜（E 切换）</span></div>
+            <div><kbd>Space</kbd><span>跳跃</span></div>
+            <div><kbd>Ctrl / C</kbd><span>下蹲</span></div>
+            <div><kbd>1 / 2 / 滚轮</kbd><span>切枪</span></div>
+            <div><kbd>R</kbd><span>换弹</span></div>
+            <div><kbd>H</kbd><span>开关指引</span></div>
+            <div><kbd>Esc</kbd><span>设置菜单</span></div>
+          </div>
+          <button id="btn-resume-lock" class="btn btn-primary full-width">
+            进入战场瞄准
+          </button>
+
+          <div class="setting-row">
+            <label for="range-sens">鼠标灵敏度</label>
+            <input
+              id="range-sens"
+              type="range"
+              min="0.6"
+              max="4.5"
+              step="0.1"
+              value="2.2"
+            />
+          </div>
+          <div class="setting-row">
+            <label for="range-vol">主音量</label>
+            <input
+              id="range-vol"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value="0.7"
+            />
+          </div>
+          <div class="setting-row">
+            <label>开镜模式（触控板推荐切换）</label>
+            <button type="button" id="btn-ads-mode" class="btn btn-ghost">
+              右键按住 / E 切换
+            </button>
+          </div>
+          <div class="setting-row">
+            <label>港口电影辉光（Bloom）</label>
+            <button type="button" id="btn-bloom-toggle" class="btn btn-ghost">
+              辉光：开
+            </button>
+          </div>
+          <div class="pause-actions">
+            <button id="btn-mute" class="btn btn-ghost">静音：关</button>
+            <button id="btn-leave-match" class="btn btn-danger-ghost">
+              退出房间
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Match End & Rematch Screen -->
+    <section id="screen-end" class="overlay-screen hidden">
+      <div class="panel end-panel">
+        <div id="end-badge" class="brand-tag">对局结束</div>
+        <h2 id="end-headline" class="end-headline">胜利</h2>
+        <p id="end-subline" class="subtitle"></p>
+
+        <table class="stats-table">
+          <thead>
+            <tr>
+              <th>玩家</th>
+              <th>胜场 / 击杀</th>
+              <th>阵亡</th>
+              <th>爆头</th>
+              <th>命中率</th>
+              <th>信标</th>
+              <th>再来一局</th>
+            </tr>
+          </thead>
+          <tbody id="end-stats-body"></tbody>
+        </table>
+
+        <div class="end-footer">
+          <div id="rematch-status" class="lobby-status">
+            点击“再来一局”，双方确认后立即开新局
+          </div>
+          <div class="lobby-buttons">
+            <button id="btn-return-lobby" class="btn btn-ghost">
+              返回大厅切模式
+            </button>
+            <button id="btn-vote-rematch" class="btn btn-primary btn-lg">
+              再来一局
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
