@@ -1,0 +1,9 @@
+services:
+  saltline-duel:
+    build: .
+    ports:
+      - "3002:3002"
+    environment:
+      - PORT=3002
+      - SERVE_STATIC=1
+    restart: unless-stopped
