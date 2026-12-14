@@ -772,7 +772,7 @@ btnSpawnBot.addEventListener('click', async () => {
   btnSpawnBot.disabled = true;
   try {
     const resp = await fetch(
-      `/api/spawn-bot?room=${encodeURIComponent(currentRoom.roomCode)}&difficulty=${encodeURIComponent(diff)}`,
+      `./api/spawn-bot?room=${encodeURIComponent(currentRoom.roomCode)}&difficulty=${encodeURIComponent(diff)}`,
       { method: 'POST' }
     );
     const data = (await resp.json()) as { ok?: boolean; error?: string };

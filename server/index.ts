@@ -36,6 +36,8 @@ if (serveStatic && fs.existsSync(distDir)) {
 }
 
 const shutdown = async () => {
+  server.shutdownGracefully(); // Let clients know before we cut the line
+  await new Promise((r) => setTimeout(r, 200));
   await server.stop();
   process.exit(0);
 };

@@ -87,6 +87,10 @@ interface InternalPlayer {
   poseHistory: PoseSample[];
   msgWindowStart: number;
   msgWindowCount: number;
+  poseViolations: number;
+  poseViolationWindowStart: number;
+  fireViolations: number;
+  fireViolationWindowStart: number;
 }
 
 interface InternalRoom {
@@ -110,6 +114,15 @@ const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_MESSAGE_BYTES = 4096;
 const MAX_POSE_HISTORY_MS = 450;
 const MAX_LAG_COMP_MS = 150;
+
+// ---- Anti-abuse limits ----
+const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 64);
+const VIOLATION_WINDOW_MS = 10_000;
+const MAX_POSE_VIOLATIONS = 8; // teleport snaps within the window → kick
+const MAX_FIRE_VIOLATIONS = 20; // over-rate fire attempts within the window → kick
+const MAX_GLOBAL_BOTS = Number(process.env.MAX_GLOBAL_BOTS ?? 16);
+const MAX_BOT_SPAWNS_PER_ROOM_WINDOW = 5;
+const BOT_SPAWN_WINDOW_MS = 60_000;
 
 export interface ServerOptions {
   port?: number;
@@ -160,6 +173,10 @@ export class SaltlineAuthoritativeServer {
   private readonly clientDevPort: number;
   private actualPort = 0;
   private readonly spawnedBots = new Set<ChildProcess>();
+  private readonly botSpawnWindows = new Map<
+    string,
+    { start: number; count: number }
+  >();
 
   constructor(options: ServerOptions = {}) {
     this.rules = { ...DEFAULT_RULES, ...(options.rules ?? {}) };
@@ -250,6 +267,12 @@ export class SaltlineAuthoritativeServer {
     }
 
     if (urlPath === '/api/spawn-bot' && req.method === 'POST') {
+      // Rate limit: per-room window + global bot cap (protects CPU from abuse)
+      if (this.spawnedBots.size >= MAX_GLOBAL_BOTS) {
+        res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: '服务器陪练数量已达上限，请稍后再试' }));
+        return;
+      }
       const parsed = new URL(req.url ?? '/', 'http://127.0.0.1');
       const code = (parsed.searchParams.get('room') ?? '').trim().toUpperCase();
       const diffRaw = (parsed.searchParams.get('difficulty') ?? 'normal').toLowerCase();
@@ -260,6 +283,17 @@ export class SaltlineAuthoritativeServer {
         res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: '房间不存在' }));
         return;
+      }
+      const win = this.botSpawnWindows.get(code);
+      const nowMs = Date.now();
+      if (!win || nowMs - win.start >= BOT_SPAWN_WINDOW_MS) {
+        this.botSpawnWindows.set(code, { start: nowMs, count: 1 });
+      } else if (win.count >= MAX_BOT_SPAWNS_PER_ROOM_WINDOW) {
+        res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: '添加太频繁，请一分钟后再试' }));
+        return;
+      } else {
+        win.count++;
       }
       if (room.players.size >= this.rules.maxPlayers) {
         res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -475,6 +509,10 @@ export class SaltlineAuthoritativeServer {
       poseHistory: [],
       msgWindowStart: Date.now(),
       msgWindowCount: 0,
+      poseViolations: 0,
+      poseViolationWindowStart: 0,
+      fireViolations: 0,
+      fireViolationWindowStart: 0,
     };
   }
 
@@ -572,6 +610,14 @@ export class SaltlineAuthoritativeServer {
         return;
       }
       this.detachSocketIfBound(ws);
+      if (this.rooms.size >= MAX_ROOMS) {
+        this.send(ws, {
+          type: 'error',
+          code: 'server_rooms_full',
+          message: `服务器房间数已达上限（${MAX_ROOMS}），请稍后再试`,
+        });
+        return;
+      }
       const roomCode = this.generateRoomCode();
       const mode: GameMode = msg.mode === 'deathmatch' ? 'deathmatch' : 'duel';
       const player = this.createPlayer(0, msg.nickname, ws);
@@ -998,7 +1044,8 @@ export class SaltlineAuthoritativeServer {
       );
       const maxAllowed = Math.max(2.6, dtSec * 18);
       if (dist > maxAllowed) {
-        // Snap client back via respawn_event
+        // Snap client back via respawn_event; repeated abuse → kick
+        if (this.registerViolation(player, 'pose', now)) return;
         this.send(player.socket, {
           type: 'respawn_event',
           playerId: player.id,
@@ -1014,6 +1061,7 @@ export class SaltlineAuthoritativeServer {
 
     player.lastPoseSeq = msg.seq;
     player.lastPoseAt = now;
+    player.poseViolations = 0;
     player.pos = nextPos;
     player.vel = {
       x: Number.isFinite(msg.vx) ? msg.vx : 0,
@@ -1139,7 +1187,10 @@ export class SaltlineAuthoritativeServer {
 
     this.finishReloadIfDue(shooter, now);
     if (shooter.reloadingUntil > now) return;
-    if (now - shooter.lastFireAt < spec.fireIntervalMs * 0.82) return;
+    if (now - shooter.lastFireAt < spec.fireIntervalMs * 0.82) {
+      this.registerViolation(shooter, 'fire', now);
+      return;
+    }
     if (shooter.ammo[weaponId] <= 0) {
       // Auto-trigger reload if empty
       this.handleReload(room, shooter, weaponId, now);
@@ -1532,6 +1583,7 @@ export class SaltlineAuthoritativeServer {
 
       if (room.players.size === 0) {
         this.rooms.delete(code);
+        this.botSpawnWindows.delete(code);
         continue;
       }
 
@@ -1616,6 +1668,58 @@ export class SaltlineAuthoritativeServer {
     const meta = this.socketMeta.get(ws);
     if (!meta) return;
     this.handleDisconnect(ws);
+  }
+
+  /**
+   * Registers an anti-abuse violation. Kicks the player once they exceed the
+   * allowed count within the sliding window. Returns true when kicked.
+   */
+  private registerViolation(
+    player: InternalPlayer,
+    kind: 'pose' | 'fire',
+    now: number
+  ): boolean {
+    const isPose = kind === 'pose';
+    const windowStart = isPose
+      ? player.poseViolationWindowStart
+      : player.fireViolationWindowStart;
+    let count = isPose ? player.poseViolations : player.fireViolations;
+    if (now - windowStart >= VIOLATION_WINDOW_MS) {
+      count = 0;
+      if (isPose) player.poseViolationWindowStart = now;
+      else player.fireViolationWindowStart = now;
+    }
+    count++;
+    if (isPose) player.poseViolations = count;
+    else player.fireViolations = count;
+
+    const limit = isPose ? MAX_POSE_VIOLATIONS : MAX_FIRE_VIOLATIONS;
+    if (count < limit) return false;
+
+    this.send(player.socket, {
+      type: 'error',
+      code: 'kicked_cheating',
+      message: isPose
+        ? '检测到异常移动，你已被断开连接'
+        : '检测到异常射速，你已被断开连接',
+    });
+    try {
+      player.socket?.close(4002, 'kick_anti_cheat');
+    } catch {
+      // ignore
+    }
+    if (player.socket) this.handleDisconnect(player.socket);
+    return true;
+  }
+
+  public shutdownGracefully(): void {
+    for (const ws of this.wss.clients) {
+      this.send(ws, {
+        type: 'error',
+        code: 'server_shutdown',
+        message: '服务器正在维护重启，请稍后再来',
+      });
+    }
   }
 
   private handleDisconnect(ws: WebSocket): void {
