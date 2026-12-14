@@ -461,13 +461,6 @@ function renderRoomUI(): void {
     room.phase === 'round_end';
   screenHud.classList.toggle('hidden', !inMatch);
 
-  // Ambient music: lobby & match end; off during combat so gunfire/footsteps stay clear
-  if (room.phase === 'lobby' || room.phase === 'match_end') {
-    sound.startMusic();
-  } else {
-    sound.stopMusic();
-  }
-
   if (room.phase === 'lobby') {
     lobbyRoomCode.textContent = room.roomCode;
     if (lanBaseUrl) {
