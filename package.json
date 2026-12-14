@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"]
+  },
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:server": "tsc -p tsconfig.server.json && node dist-server/server/index.js",
