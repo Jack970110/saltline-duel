@@ -20,5 +20,6 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-server ./dist-server
+COPY --from=build /app/scripts ./scripts
 EXPOSE 3002
 CMD ["node", "dist-server/server/index.js"]

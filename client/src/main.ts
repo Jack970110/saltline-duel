@@ -238,9 +238,26 @@ function pushChatFeed(nickname: string, color: string, text: string): void {
   setTimeout(() => item.remove(), 5000);
 }
 
-// Fetch LAN network info so local host can copy 1-click LAN invite links
+// Fetch LAN network info so local host can copy 1-click LAN invite links.
+// On public deployments (domain/公网), the server-side LAN IP is useless —
+// the same-origin link is already the share link, so we hide the LAN button.
+function isPrivateHost(host: string): boolean {
+  if (/^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(host)) return true;
+  const m = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31)) return true;
+  return false;
+}
+
 async function loadNetworkInfo(): Promise<void> {
   try {
+    if (!isPrivateHost(window.location.hostname)) {
+      btnCopyLan.classList.add('hidden');
+      renderRoomUI();
+      return;
+    }
     const resp = await fetch('./api/network-info');
     if (!resp.ok) return;
     const data = (await resp.json()) as {
@@ -504,7 +521,7 @@ function renderRoomUI(): void {
     const readyCount = connected.filter((p) => p.ready).length;
     if (connected.length < 2) {
       lobbyStatusText.textContent =
-        '当前只有 1 名玩家：可在新标签页打开本机链接，或发局域网链接给朋友加入';
+        '当前只有 1 名玩家：点「复制本机链接」发给朋友，或点「+ 一键添加陪练」立即开打';
     } else {
       lobbyStatusText.textContent = `已准备 ${readyCount}/${connected.length} — 全员准备后自动开始 3 秒倒计时`;
     }
