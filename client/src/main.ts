@@ -37,8 +37,6 @@ const lobbyRoster = $('lobby-roster');
 const lobbyStatusText = $('lobby-status-text');
 const lobbyModePills = $('lobby-mode-pills');
 const lobbyLanHint = $('lobby-lan-hint');
-const lobbyBotCmd = $('lobby-bot-cmd');
-const btnCopyBot = $<HTMLButtonElement>('btn-copy-bot');
 const btnCopyLocal = $<HTMLButtonElement>('btn-copy-local');
 const btnCopyLan = $<HTMLButtonElement>('btn-copy-lan');
 const btnLeaveLobby = $<HTMLButtonElement>('btn-leave-lobby');
@@ -465,7 +463,6 @@ function renderRoomUI(): void {
 
   if (room.phase === 'lobby') {
     lobbyRoomCode.textContent = room.roomCode;
-    lobbyBotCmd.textContent = `pnpm bot ${room.roomCode} normal`;
     if (lanBaseUrl) {
       lobbyLanHint.classList.remove('hidden');
       lobbyLanHint.textContent = `局域网联机链接（同一 Wi-Fi 下的另一台电脑直接打开）：${lanBaseUrl}/?room=${room.roomCode}`;
@@ -521,7 +518,7 @@ function renderRoomUI(): void {
     const readyCount = connected.filter((p) => p.ready).length;
     if (connected.length < 2) {
       lobbyStatusText.textContent =
-        '当前只有 1 名玩家：点「复制本机链接」发给朋友，或点「+ 一键添加陪练」立即开打';
+        '当前只有 1 名玩家：点「复制邀请链接」发给朋友，或点「添加陪练」立即开打';
     } else {
       lobbyStatusText.textContent = `已准备 ${readyCount}/${connected.length} — 全员准备后自动开始 3 秒倒计时`;
     }
@@ -752,7 +749,7 @@ btnCopyLocal.addEventListener('click', async () => {
   const link = `${window.location.origin}/?room=${currentRoom.roomCode}`;
   try {
     await navigator.clipboard.writeText(link);
-    showToast('已复制本机邀请链接');
+    showToast('已复制邀请链接');
   } catch {
     showToast(link);
   }
@@ -766,17 +763,6 @@ btnCopyLan.addEventListener('click', async () => {
     showToast('已复制局域网联机链接');
   } catch {
     showToast(link);
-  }
-});
-
-btnCopyBot.addEventListener('click', async () => {
-  if (!currentRoom) return;
-  const cmd = `pnpm bot ${currentRoom.roomCode} normal`;
-  try {
-    await navigator.clipboard.writeText(cmd);
-    showToast('已复制陪练命令，粘贴到新终端运行即可');
-  } catch {
-    showToast(cmd);
   }
 });
 
