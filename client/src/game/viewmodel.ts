@@ -1,5 +1,26 @@
 import * as THREE from 'three';
 import type { WeaponId } from '@shared/weapons';
+import { createChamferedBox } from './geometry';
+
+/** Canvas-drawn receiver engraving, Saltline-style: serial + armory stencil. */
+function createEngravingTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 512, 96);
+  ctx.fillStyle = 'rgba(214, 224, 233, 0.92)';
+  ctx.font = 'bold 30px "SF Mono", Menlo, monospace';
+  ctx.fillText('M4-S // 0587-A', 10, 36);
+  ctx.font = '13px "SF Mono", Menlo, monospace';
+  ctx.fillStyle = 'rgba(214, 224, 233, 0.7)';
+  ctx.fillText('PROPERTY OF PORT AUTHORITY — BERTH 4 ARMOURY', 10, 62);
+  ctx.fillText('CAL 5.8×40  DO NOT DERAIL', 10, 82);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
 
 export class WeaponViewmodel {
   public readonly root = new THREE.Group();
@@ -124,34 +145,77 @@ export class WeaponViewmodel {
     });
     const glowCyan = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
 
-    // Upper & lower receiver
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.056, 0.32), darkMetal);
+    // Upper & lower receiver — chamfered so rim light wraps every edge
+    const upper = new THREE.Mesh(createChamferedBox(0.064, 0.056, 0.32, 0.007), darkMetal);
     upper.position.set(0, 0.015, 0);
     this.rifleGroup.add(upper);
 
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.044, 0.24), alloyMat);
+    const lower = new THREE.Mesh(createChamferedBox(0.058, 0.044, 0.24, 0.006), alloyMat);
     lower.position.set(0, -0.026, 0.02);
     this.rifleGroup.add(lower);
 
+    // Receiver side engraving (canvas stencil)
+    const engravingMat = new THREE.MeshBasicMaterial({
+      map: createEngravingTexture(),
+      transparent: true,
+      opacity: 0.85,
+    });
+    const engraving = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.028), engravingMat);
+    engraving.rotation.y = -Math.PI / 2;
+    engraving.position.set(-0.0335, 0.02, 0.03);
+    this.rifleGroup.add(engraving);
+
+    // Buttstock: chamfered tapered cheek + recoil pad (fills the rear silhouette)
+    const stock = new THREE.Mesh(createChamferedBox(0.046, 0.072, 0.2, 0.009), polymerMat);
+    stock.position.set(0, -0.002, 0.26);
+    this.rifleGroup.add(stock);
+    const stockCheek = new THREE.Mesh(createChamferedBox(0.05, 0.02, 0.14, 0.006), polymerMat);
+    stockCheek.position.set(0, 0.036, 0.24);
+    this.rifleGroup.add(stockCheek);
+    const recoilPad = new THREE.Mesh(createChamferedBox(0.05, 0.08, 0.016, 0.005), polymerMat);
+    recoilPad.position.set(0, -0.002, 0.365);
+    this.rifleGroup.add(recoilPad);
+
     // Reciprocating charging bolt on right side
-    this.rifleBolt = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.018, 0.055), alloyMat);
+    this.rifleBolt = new THREE.Mesh(createChamferedBox(0.014, 0.018, 0.055, 0.004), alloyMat);
     this.rifleBolt.position.set(0.036, 0.018, -0.01);
     this.rifleGroup.add(this.rifleBolt);
 
-    // Pistol grip
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.11, 0.052), polymerMat);
+    // Pistol grip — chamfered + finger groove ridge
+    const grip = new THREE.Mesh(createChamferedBox(0.042, 0.11, 0.052, 0.008), polymerMat);
     grip.position.set(0, -0.088, 0.095);
     grip.rotation.x = 0.28;
     this.rifleGroup.add(grip);
 
     // Tactical vented handguard + top Picatinny rail
-    const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.062, 0.26), alloyMat);
+    const handguard = new THREE.Mesh(createChamferedBox(0.058, 0.062, 0.26, 0.008), alloyMat);
     handguard.position.set(0, 0.008, -0.28);
     this.rifleGroup.add(handguard);
 
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.01, 0.52), darkMetal);
-    topRail.position.set(0, 0.046, -0.14);
-    this.rifleGroup.add(topRail);
+    // M-LOK slots on both handguard sides (7mm slots, 47mm pitch — real standard)
+    const mlokMat = polymerMat;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const slot = new THREE.Mesh(
+          createChamferedBox(0.004, 0.009, 0.022, 0.0015),
+          mlokMat
+        );
+        slot.position.set(side * 0.03, 0.006, -0.19 - i * 0.047);
+        this.rifleGroup.add(slot);
+      }
+    }
+
+    // MIL-STD-1913 Picatinny rail: 21.2mm base + repeated cross ribs (10mm pitch)
+    const railBase = new THREE.Mesh(createChamferedBox(0.0212, 0.007, 0.52, 0.002), darkMetal);
+    railBase.position.set(0, 0.044, -0.14);
+    this.rifleGroup.add(railBase);
+    const ribGeo = createChamferedBox(0.0232, 0.0045, 0.006, 0.0012);
+    const ribMat = alloyMat;
+    for (let z = -0.385; z <= 0.105; z += 0.01) {
+      const rib = new THREE.Mesh(ribGeo, ribMat);
+      rib.position.set(0, 0.0495, z);
+      this.rifleGroup.add(rib);
+    }
 
     // Barrel + muzzle compensator
     const barrel = new THREE.Mesh(
@@ -171,7 +235,7 @@ export class WeaponViewmodel {
     this.rifleGroup.add(muzzleBrake);
 
     // Detachable curved magazine
-    this.rifleMag = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.145, 0.062), polymerMat);
+    this.rifleMag = new THREE.Mesh(createChamferedBox(0.038, 0.145, 0.062, 0.006), polymerMat);
     this.rifleMag.position.set(0, -0.105, -0.065);
     this.rifleMag.rotation.x = 0.16;
     this.rifleGroup.add(this.rifleMag);
@@ -255,10 +319,36 @@ export class WeaponViewmodel {
     });
     const amberGlow = new THREE.MeshBasicMaterial({ color: '#fb923c' });
 
-    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.088, 0.31), darkMetal);
+    const receiver = new THREE.Mesh(createChamferedBox(0.074, 0.088, 0.31, 0.008), darkMetal);
     this.shotgunGroup.add(receiver);
 
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.105, 0.056), darkMetal);
+    // Side saddle: 4 spare shells on the left receiver face
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: '#b4322c',
+      roughness: 0.55,
+      metalness: 0.1,
+    });
+    const shellBrass = new THREE.MeshStandardMaterial({
+      color: '#b98d3c',
+      roughness: 0.35,
+      metalness: 0.7,
+    });
+    const shellGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.058, 8);
+    for (let i = 0; i < 4; i++) {
+      const shell = new THREE.Mesh(shellGeo, shellMat);
+      shell.rotation.z = Math.PI / 2;
+      shell.position.set(-0.042, 0.012 - i * 0.024, 0.06);
+      this.shotgunGroup.add(shell);
+      const brass = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0092, 0.0092, 0.012, 8),
+        shellBrass
+      );
+      brass.rotation.z = Math.PI / 2;
+      brass.position.set(-0.046, 0.012 - i * 0.024, 0.06);
+      this.shotgunGroup.add(brass);
+    }
+
+    const grip = new THREE.Mesh(createChamferedBox(0.044, 0.105, 0.056, 0.007), darkMetal);
     grip.position.set(0, -0.082, 0.12);
     grip.rotation.x = 0.36;
     this.shotgunGroup.add(grip);
@@ -305,8 +395,15 @@ export class WeaponViewmodel {
 
     // Animated pump forend + left support hand
     this.shotgunPumpGroup = new THREE.Group();
-    const pump = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.058, 0.18), pumpMat);
+    const pump = new THREE.Mesh(createChamferedBox(0.068, 0.058, 0.18, 0.008), pumpMat);
     pump.position.set(0, -0.02, -0.31);
+    // Knurling ridges on the pump grip
+    const ridgeGeo = createChamferedBox(0.072, 0.005, 0.012, 0.001);
+    for (let z = -0.06; z <= 0.06; z += 0.02) {
+      const ridge = new THREE.Mesh(ridgeGeo, steelMat);
+      ridge.position.set(0, -0.02, z);
+      this.shotgunPumpGroup.add(ridge);
+    }
     this.shotgunPumpGroup.add(pump);
 
     const hands = this.buildTacticalHands(
